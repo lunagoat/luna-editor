@@ -49,14 +49,15 @@ test('standalone server enforces optimistic concurrency, serves editor/vendor as
   assert.equal(cfg.domain, 'weirdzone.example')
   assert.equal(cfg.canPublish, false)
 
-  // Live site preview renders Home and /about
+  // A new site is one blank white home page
   const homeRes = await fetch(`${base}/`)
   assert.equal(homeRes.status, 200)
-  assert.match(await homeRes.text(), /Weird Zone/)
-
-  const aboutRes = await fetch(`${base}/about`)
-  assert.equal(aboutRes.status, 200)
-  assert.match(await aboutRes.text(), /About Weird Zone/)
+  const homeHtml = await homeRes.text()
+  assert.match(homeHtml, /<title>Weird Zone<\/title>/)
+  assert.match(homeHtml, /<body style="background-color:#ffffff">/)
+  const starterDraft = await (await fetch(`${base}/editor/data`)).json()
+  assert.deepEqual([starterDraft.items, starterDraft.pages], [[], []])
+  assert.equal((await fetch(`${base}/about`)).status, 404)
 
   // Upload a tiny valid 1x1 PNG image and verify unused upload filtering on build
   const pngBytes = Buffer.from(
@@ -145,7 +146,6 @@ test('standalone server enforces optimistic concurrency, serves editor/vendor as
   assert.equal(buildJson.built, true)
 
   assert.equal(await exists(path.join(dir, 'dist', 'index.html')), true)
-  assert.equal(await exists(path.join(dir, 'dist', 'about', 'index.html')), true)
   assert.equal(await exists(path.join(dir, 'dist', 'assets', 'site.css')), true)
   assert.equal(await exists(path.join(dir, 'dist', 'assets', 'dropdowns.js')), true)
   assert.equal(await exists(path.join(dir, 'dist', imgUrl.slice(1))), true)
@@ -206,7 +206,7 @@ test('install.sh installs CLI and initializes a target website directory cleanly
 
   // Also test running the installed CLI's build command
   const { stdout } = await execFileAsync(path.join(binDir, 'luna-editor'), ['build', websiteDir])
-  assert.match(stdout, /Built 2 pages/)
+  assert.match(stdout, /Built 1 page /)
 })
 
 test('phone layout preserves manual positions and can be toggled without losing them', () => {

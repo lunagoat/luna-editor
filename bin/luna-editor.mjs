@@ -400,13 +400,17 @@ async function main() {
       { domain: opts.domain, siteName: opts.siteName },
       { ask, open: openBrowser }
     )
-    console.log('')
-    console.log(`  Your site is ${result.live ? 'online' : 'deployed'} at ${result.url}`)
-    console.log('  From now on, edit locally and press Publish ↗ in the editor to update it.')
     if (!opts.start) {
+      const live = await result.live
+      console.log(`  Your site is ${live ? 'online' : 'deployed'} at ${result.url}`)
+      console.log('  From now on, edit locally and press Publish ↗ in the editor to update it.')
       console.log(`\n  Start editing:\n    luna-editor ${JSON.stringify(opts.dir)}\n`)
       return
     }
+    // The editor doesn't need the site to be live, so it opens now; this window says when it is.
+    console.log('')
+    console.log(`  Your site is uploaded. It shows up at ${result.url} in a minute or two; this window will say when.`)
+    console.log('  From now on, edit locally and press Publish ↗ in the editor to update it.')
     await serve(targetDir, { port: opts.port, strictPort: opts.strictPort, open: true })
     return
   }

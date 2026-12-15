@@ -93,7 +93,7 @@ test('domain already on Cloudflare: fresh folder goes straight to a verified liv
 
   const result = await goOnline(dir, { domain: 'https://MyCorner.net', siteName: 'My Corner' }, deps)
 
-  assert.equal(result.live, true)
+  assert.equal(await result.live, true)
   assert.equal(result.url, 'https://mycorner.net/')
   assert.deepEqual(
     calls.run.map((c) => c.sub),
@@ -143,7 +143,7 @@ test('domain bought elsewhere: opens onboarding, shows nameservers, waits until 
 
   const result = await goOnline(dir, { domain: 'www.mycorner.net' }, deps)
 
-  assert.equal(result.live, true)
+  assert.equal(await result.live, true)
   assert.deepEqual(calls.opened, [ONBOARD_URL])
   const logs = calls.logs.join('\n')
   assert.match(logs, /Onboard a domain/)
@@ -168,6 +168,25 @@ test('subdomain sites get only their own hostname', async (t) => {
   )
 })
 
+test('does not wait for the site to come up: the check carries on in the background', async (t) => {
+  const dir = await tempDir(t)
+  let release
+  const certificateReady = new Promise((resolve) => (release = resolve))
+  const { calls, deps } = fakeCloudflare({
+    zones: (name) => (name === 'mycorner.net' ? [activeZone('mycorner.net')] : []),
+    site: async (u, html) => {
+      await certificateReady
+      return new Response(html, { status: 200 })
+    },
+  })
+  const result = await goOnline(dir, { domain: 'mycorner.net' }, deps)
+  assert.equal(result.url, 'https://mycorner.net/')
+  assert.doesNotMatch(calls.logs.join('\n'), /is live/)
+  release()
+  assert.equal(await result.live, true)
+  assert.match(calls.logs.join('\n'), /https:\/\/mycorner\.net\/ is live!/)
+})
+
 test('reports a site that is deployed but not reachable yet without failing', async (t) => {
   const dir = await tempDir(t)
   let clock = 0
@@ -183,8 +202,8 @@ test('reports a site that is deployed but not reachable yet without failing', as
     sleep: async (ms) => void (clock += ms),
     siteTimeoutMs: 50,
   })
-  assert.equal(result.live, false)
-  assert.match(calls.logs.join('\n'), /Not reachable yet \(ENOTFOUND\)/)
+  assert.equal(await result.live, false)
+  assert.match(calls.logs.join('\n'), /isn't reachable yet \(ENOTFOUND\)/)
 })
 
 test('a parked page at the domain does not count as live', async (t) => {
@@ -200,7 +219,7 @@ test('a parked page at the domain does not count as live', async (t) => {
     sleep: async (ms) => void (clock += ms),
     siteTimeoutMs: 20,
   })
-  assert.equal(result.live, false)
+  assert.equal(await result.live, false)
 })
 
 test('refuses sites that already publish elsewhere, failed deploys, and a missing domain', async (t) => {

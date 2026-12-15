@@ -43,7 +43,7 @@ Sites are hosted on Cloudflare's free plan, with HTTPS included. When you pick a
    - Bought it from **Cloudflare**? It's already connected; nothing to do.
    - Bought it **somewhere else** (Namecheap, Porkbun, Squarespace, …)? It opens the Cloudflare dashboard so you can add the domain (**Onboard a domain** → Free plan). It then prints the two nameservers to paste into your registrar's settings and waits until Cloudflare sees the switch (usually minutes, rarely up to 24 hours).
 3. **Build & deploy**: serves your site at the domain, plus its `www.` version. If the domain already shows something (an old site, or a registrar's "parked" page), setup asks whether to replace it or use a subdomain like `shrine.mycorner.net`.
-4. **Checking it's live**: waits until your domain serves your home page over HTTPS.
+4. **Opening the editor**: right away, without waiting on the domain. Cloudflare needs a minute or two to issue the HTTPS certificate for a new domain; the terminal says when your home page is live.
 
 After that, the editor's **Publish ↗** button puts your changes online. You can stop at any point (say, while nameservers update) and run setup again later; finished steps are skipped. On a remote machine over SSH, run `npx wrangler@4 login --device` once first.
 
