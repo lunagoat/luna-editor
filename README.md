@@ -4,34 +4,59 @@ A local, visual, drag-and-drop website editor for making your own weird personal
 
 Point it at **any directory**, design pages freely in your browser, and export clean, dependency-free static HTML/CSS/JS + media that you can host anywhere (GitHub Pages, Cloudflare Pages/Workers, Netlify, Neocities, Vercel, or any web server).
 
-## Quick install
+## Quick start
 
-Install `luna-editor` and set up a brand-new (or existing) website directory in one command:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/lunagoat/luna-editor/main/install.sh | sh -s -- ~/my-weird-site
-```
-
-Then start editing:
+One command installs Luna Editor and asks a few questions to get your website going:
 
 ```sh
-luna-editor ~/my-weird-site
+curl -fsSL https://raw.githubusercontent.com/lunagoat/luna-editor/main/install.sh | sh
 ```
 
-Open **http://localhost:4397/editor** in your browser to edit, and **http://localhost:4397/** to view the live site.
+It starts by asking what you'd like to do:
 
-> Want to install the CLI first and pick a folder later?
+```
+What would you like to do?
+  1) Make a website on a domain I just bought
+  2) Put a website on a domain I already use  (replace an old site, or add a subdomain)
+  3) Keep working on a website I made with Luna Editor
+  4) Just try it out on this computer  (no domain needed yet)
+```
+
+Then it asks only what that choice needs (your domain, what the site is called, where its files go), and before putting anything online it shows the plan and waits for your yes. When it's done, the editor opens in your browser.
+
+Run the questions again anytime with `luna-editor setup`, or just `luna-editor` from any folder that isn't a website. "Keep working on a website" lists the sites you've opened before.
+
+### Going online
+
+Sites are hosted on Cloudflare's free plan, with HTTPS included. When you pick a domain, setup takes care of:
+
+1. **Cloudflare login**: opens your browser to log in, or sign up for a free account. Skipped if you're already logged in.
+2. **Connecting the domain**:
+   - Bought it from **Cloudflare**? It's already connected; nothing to do.
+   - Bought it **somewhere else** (Namecheap, Porkbun, Squarespace, …)? It opens the Cloudflare dashboard so you can add the domain (**Onboard a domain** → Free plan). It then prints the two nameservers to paste into your registrar's settings and waits until Cloudflare sees the switch (usually minutes, rarely up to 24 hours).
+3. **Build & deploy**: serves your site at the domain, plus its `www.` version. If the domain already shows something (an old site, or a registrar's "parked" page), setup asks whether to replace it or use a subdomain like `shrine.mycorner.net`.
+4. **Checking it's live**: waits until your domain serves your home page over HTTPS.
+
+After that, the editor's **Publish ↗** button puts your changes online. You can stop at any point (say, while nameservers update) and run setup again later; finished steps are skipped. On a remote machine over SSH, run `npx wrangler@4 login --device` once first.
+
+> Prefer no questions? These do the same steps directly:
 > ```sh
-> curl -fsSL https://raw.githubusercontent.com/lunagoat/luna-editor/main/install.sh | sh
-> luna-editor ~/any-website-folder
+> # install and set up a local site in one go
+> curl -fsSL https://raw.githubusercontent.com/lunagoat/luna-editor/main/install.sh | sh -s -- ~/my-weird-site
+> # put a site online at a domain you own
+> luna-editor online ~/my-weird-site --domain mycorner.net
+> # or both at once
+> curl -fsSL https://raw.githubusercontent.com/lunagoat/luna-editor/main/install.sh | sh -s -- ~/my-weird-site --domain mycorner.net --online
 > ```
 >
 > Or clone this repo locally and run:
 > ```sh
 > git clone https://github.com/lunagoat/luna-editor.git
 > cd luna-editor
-> ./install.sh ~/my-weird-site --name "My Corner" --start
+> ./install.sh
 > ```
+
+Editing happens at **http://localhost:4397/editor**, with a preview of your site at **http://localhost:4397/**.
 
 ## Requirements
 
@@ -52,6 +77,9 @@ Open **http://localhost:4397/editor** in your browser to edit, and **http://loca
 ## CLI usage
 
 ```sh
+# Answer a few questions: new site, put one online, or reopen one
+luna-editor setup
+
 # Start the local editor & live preview for a website directory
 luna-editor ~/my-weird-site
 
@@ -63,6 +91,9 @@ luna-editor init ~/my-weird-site --cloudflare
 
 # Build static files to the output directory (default: dist/)
 luna-editor build ~/my-weird-site
+
+# Put the site online at a domain you own, without the questions (see "Going online")
+luna-editor online ~/my-weird-site --domain mycorner.net
 
 # Custom port or auto-open browser
 luna-editor ~/my-weird-site --port 5000 --open
@@ -102,7 +133,7 @@ Every time you save or run `luna-editor build`, a ready-to-upload static site is
 
 - **Neocities**: Upload the contents of `dist/` (or set `"publishCommand": "neocities push dist"`).
 - **Netlify Drop / Netlify CLI**: Drag `dist/` to Netlify Drop, or set `"publishCommand": "netlify deploy --prod --dir=dist"`.
-- **Cloudflare Workers / Pages**: Run `luna-editor init . --cloudflare` (adds `media-worker.mjs` for video byte-range seeking and `wrangler.jsonc`), then set `"publishCommand": "npx wrangler deploy"`.
+- **Cloudflare Workers / Pages**: `luna-editor online --domain yourdomain.com` sets everything up for you (see [Going online](#going-online)). To do it by hand, run `luna-editor init . --cloudflare` (adds `media-worker.mjs` for video byte-range seeking and `wrangler.jsonc`), then set `"publishCommand": "npx wrangler deploy"`.
 - **GitHub Pages**: Publish `dist/` via GitHub Actions or set `"outDir": "docs"` and enable GitHub Pages from `/docs`.
 - **Any static host / VPS / S3**: Upload `dist/` anywhere!
 

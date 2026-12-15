@@ -13,12 +13,16 @@ SITE_DOMAIN=""
 SITE_OUT=""
 CLOUDFLARE=0
 START_NOW=0
+GO_ONLINE=0
+RUN_SETUP=1
 
 usage() {
   cat <<'EOF'
 Luna Editor Installer
 
-Install luna-editor and optionally set up a website directory right away.
+Install luna-editor, then answer a few questions to set up your website: a new site on
+a domain you just bought, one on a domain you already use, or just a local one to try.
+Give a website-dir (or --no-setup) to skip the questions.
 
 Usage:
   ./install.sh [website-dir] [options]
@@ -31,13 +35,18 @@ Options:
   --out <dir>           Static build output folder (default: dist)
   --cloudflare          Scaffold media-worker.mjs & wrangler.jsonc for Cloudflare
   --start               Launch the editor immediately after setup
+  --online              Put the site online at --domain (free Cloudflare hosting),
+                        then open the editor. Run it right after buying a domain.
+  --no-setup            Only install; don't ask the setup questions
   --install-dir <path>  Where to install luna-editor (default: ~/.local/share/luna-editor)
   --bin-dir <path>      Where to place the luna-editor command (default: ~/.local/bin)
   -h, --help            Show this help message
 
 Examples:
+  ./install.sh
   ./install.sh ~/my-weird-site
   ./install.sh ~/my-weird-site --name "My Corner" --start
+  ./install.sh ~/my-weird-site --domain mycorner.net --online
   curl -fsSL https://raw.githubusercontent.com/lunagoat/luna-editor/main/install.sh | sh -s -- ~/my-site
 EOF
 }
@@ -102,6 +111,14 @@ while [ $# -gt 0 ]; do
       ;;
     --start)
       START_NOW=1
+      shift
+      ;;
+    --online)
+      GO_ONLINE=1
+      shift
+      ;;
+    --no-setup)
+      RUN_SETUP=0
       shift
       ;;
     -*)
@@ -216,7 +233,8 @@ if [ -n "$MISSING_OPTIONAL" ]; then
 fi
 
 # 5. Initialize the target website directory if one was provided
-if [ -n "$TARGET_DIR" ]; then
+#    (luna-editor online does its own setup, so it is skipped there)
+if [ -n "$TARGET_DIR" ] && [ "$GO_ONLINE" -eq 0 ]; then
   set -- init "$TARGET_DIR"
   if [ -n "$SITE_NAME" ]; then
     set -- "$@" --name "$SITE_NAME"
@@ -248,6 +266,21 @@ if [ "$PATH_OK" -eq 0 ]; then
   printf '  export PATH="%s:$PATH"\n' "$BIN_DIR"
 fi
 
+if [ "$GO_ONLINE" -eq 1 ]; then
+  set -- online "${TARGET_DIR:-.}"
+  if [ -n "$SITE_NAME" ]; then
+    set -- "$@" --name "$SITE_NAME"
+  fi
+  if [ -n "$SITE_DOMAIN" ]; then
+    set -- "$@" --domain "$SITE_DOMAIN"
+  fi
+  # Under "curl | sh" stdin is the script itself; the login and domain prompts need the terminal.
+  if (exec </dev/tty) 2>/dev/null; then
+    exec "$LAUNCHER" "$@" </dev/tty
+  fi
+  exec "$LAUNCHER" "$@"
+fi
+
 if [ "$START_NOW" -eq 1 ]; then
   if [ -n "$TARGET_DIR" ]; then
     exec "$LAUNCHER" "$TARGET_DIR"
@@ -256,8 +289,19 @@ if [ "$START_NOW" -eq 1 ]; then
   fi
 fi
 
+if [ -z "$TARGET_DIR" ] && [ "$RUN_SETUP" -eq 1 ] && (exec </dev/tty) 2>/dev/null; then
+  printf '\n'
+  exec "$LAUNCHER" setup </dev/tty
+fi
+
 if [ -z "$TARGET_DIR" ]; then
-  printf '\nTo start building a website in any directory, run:\n'
+  printf '\nTo set up a website step by step, run:\n'
+  if [ "$PATH_OK" -eq 1 ]; then
+    printf '  luna-editor setup\n'
+  else
+    printf '  %s setup\n' "$LAUNCHER"
+  fi
+  printf '\nOr start building a website in any directory:\n'
   if [ "$PATH_OK" -eq 1 ]; then
     printf '  luna-editor ~/my-weird-site\n\n'
   else
