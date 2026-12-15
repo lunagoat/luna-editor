@@ -150,3 +150,19 @@ test('just trying it out builds a local site without touching domains', async (t
   const built = await readFile(path.join(result.root, 'dist', 'index.html'), 'utf8')
   assert.match(built, /My Weird Site/)
 })
+
+test('after an update: open editors are reported, and "nothing else" ends it', async (t) => {
+  const home = await tempHome(t)
+  const s = scripted(home, ['5'])
+  s.deps.updated = true
+  s.deps.findEditors = async () => [
+    { port: 4397, siteName: 'Bat Cave', switchesItself: true },
+    { port: 4398, siteName: 'Old Zone', switchesItself: false },
+  ]
+  assert.equal(await runWizard(s.deps), null)
+  assert.match(s.text(), /"Bat Cave" is open and switches to the new version by itself/)
+  assert.match(s.text(), /"Old Zone" \(localhost:4398\) was started before this update\. Close it/)
+  assert.match(s.text(), /Anything else\?/)
+  assert.match(s.text(), /5\) Nothing else for now/)
+  assert.doesNotMatch(s.text(), /Luna Editor setup/)
+})

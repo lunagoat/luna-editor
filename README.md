@@ -26,6 +26,14 @@ Then it asks only what that choice needs (your domain, what the site is called, 
 
 Run the questions again anytime with `luna-editor setup`, or just `luna-editor` from any folder that isn't a website. "Keep working on a website" lists the sites you've opened before.
 
+### Updating
+
+Run the same install command again (or `luna-editor update`) to get the newest Luna Editor:
+
+- Only the editor program is replaced. Your websites, their pages and settings stay exactly as they are.
+- Editors you have open switch to the new version by themselves, at the same address. The browser tab reloads once your changes are saved, so nothing you've typed gets lost.
+- If anything goes wrong while downloading, the version you had keeps working.
+
 ### Going online
 
 Sites are hosted on Cloudflare's free plan, with HTTPS included. When you pick a domain, setup takes care of:
@@ -94,6 +102,9 @@ luna-editor build ~/my-weird-site
 
 # Put the site online at a domain you own, without the questions (see "Going online")
 luna-editor online ~/my-weird-site --domain mycorner.net
+
+# Get the newest Luna Editor (see "Updating")
+luna-editor update
 
 # Custom port or auto-open browser
 luna-editor ~/my-weird-site --port 5000 --open

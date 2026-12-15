@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
 import { access, readFile } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +12,11 @@ import { startServer } from '../lib/server.mjs'
 import { rememberSite, runWizard } from '../lib/wizard.mjs'
 
 const PACKAGE_ROOT = fileURLToPath(new URL('..', import.meta.url))
+const BIN_PATH = fileURLToPath(import.meta.url)
+// install.sh rewrites this file as its very last step; a change means a new version is ready.
+const INSTALL_STAMP = path.join(PACKAGE_ROOT, '.installed')
+// Exit code an editor server uses to ask its supervisor for a restart on the new version.
+const RESTART_EXIT = 75
 
 async function getVersion() {
   const pkg = JSON.parse(await readFile(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
@@ -30,6 +36,8 @@ Usage:
   luna-editor build [dir] [options]    Build static HTML/CSS/JS/media into the output folder
   luna-editor online [dir] [options]   Same as setup's "put it online", without questions: needs
                                        --domain. Free Cloudflare hosting; safe to re-run.
+  luna-editor update                   Download the newest Luna Editor (same as re-running the
+                                       install command). Open editors switch over by themselves.
 
 Options:
   -p, --port <number>       Local port to run on (default: 4397)
@@ -50,6 +58,7 @@ Examples:
   luna-editor init ~/my-weird-site --name "My Corner" --domain mycorner.net
   luna-editor build ~/my-weird-site
   luna-editor online ~/my-weird-site --domain mycorner.net
+  luna-editor update
 `)
 }
 
@@ -68,6 +77,7 @@ function parseArgs(argv) {
     autoBuild: undefined,
     open: false,
     start: true,
+    updated: false,
     help: false,
     version: false,
   }
@@ -79,6 +89,7 @@ function parseArgs(argv) {
     else if (arg === '-v' || arg === '--version') opts.version = true
     else if (arg === '--open') opts.open = true
     else if (arg === '--no-start') opts.start = false
+    else if (arg === '--updated') opts.updated = true
     else if (arg === '--cloudflare') opts.cloudflare = true
     else if (arg === '--no-auto-build') opts.autoBuild = false
     else if (arg === '-p' || arg === '--port') {
@@ -102,7 +113,7 @@ function parseArgs(argv) {
     }
   }
 
-  if (positional.length && ['setup', 'init', 'build', 'online', 'dev', 'serve'].includes(positional[0])) {
+  if (positional.length && ['setup', 'init', 'build', 'online', 'update', 'dev', 'serve'].includes(positional[0])) {
     const sub = positional.shift()
     opts.command = sub === 'dev' ? 'serve' : sub
   }
@@ -140,7 +151,54 @@ async function ask(question) {
   }
 }
 
+// The editor server runs in a child process, so that after an update it can be swapped for the
+// new version in the same terminal, on the same port, without you restarting anything.
+function supervise(targetDir, opts) {
+  const base = [BIN_PATH, path.resolve(targetDir)]
+  if (opts.siteName) base.push('--name', opts.siteName)
+  if (opts.domain) base.push('--domain', opts.domain)
+  if (opts.outDir) base.push('--out', opts.outDir)
+  if (opts.publishCommand !== undefined) base.push('--publish-cmd', opts.publishCommand)
+  if (opts.cloudflare) base.push('--cloudflare')
+  if (opts.autoBuild === false) base.push('--no-auto-build')
+
+  let port = opts.port
+  let restarts = 0
+  let child = null
+  const start = () => {
+    const args = [...base]
+    if (port !== undefined) args.push('--port', String(port))
+    if (opts.open && restarts === 0) args.push('--open')
+    child = spawn(process.execPath, args, {
+      stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+      env: { ...process.env, LUNA_EDITOR_SERVER: '1', LUNA_EDITOR_RESTARTED: restarts ? '1' : '' },
+    })
+    child.on('message', (msg) => {
+      if (Number.isInteger(msg?.port)) port = msg.port
+    })
+    child.on('exit', (code, signal) => {
+      if (code === RESTART_EXIT) {
+        restarts++
+        start()
+        return
+      }
+      process.exit(code ?? (signal ? 1 : 0))
+    })
+  }
+  // Ctrl+C in a terminal reaches the child too; either way the child shuts down and we follow.
+  process.on('SIGINT', () => child?.kill('SIGINT'))
+  process.on('SIGTERM', () => child?.kill('SIGTERM'))
+  start()
+}
+
+async function readStamp() {
+  return readFile(INSTALL_STAMP, 'utf8').then((s) => s.trim(), () => null)
+}
+
 async function serve(targetDir, opts) {
+  if (process.env.LUNA_EDITOR_SERVER !== '1') return supervise(targetDir, opts)
+  const installedAtStart = await readStamp()
+
   let config = await loadConfig(targetDir, {
     siteName: opts.siteName,
     domain: opts.domain,
@@ -181,6 +239,43 @@ async function serve(targetDir, opts) {
     strictPort: opts.strictPort,
   })
 
+  process.send?.({ port: running.port })
+  process.channel?.unref()
+
+  if (process.env.LUNA_EDITOR_RESTARTED) {
+    console.log(`  Now running Luna Editor ${await getVersion()} at ${running.editorUrl}`)
+    console.log('  The editor tab reloads by itself (once your changes are saved).')
+    console.log('')
+  } else {
+    printBanner(config, running)
+  }
+
+  if (opts.open) openBrowser(running.editorUrl)
+
+  let stopping = false
+  const stop = (code) => {
+    if (stopping) return
+    stopping = true
+    running.close().finally(() => process.exit(code))
+  }
+  process.on('SIGINT', () => stop(0))
+  process.on('SIGTERM', () => stop(0))
+
+  // Only a supervised server can restart itself; an unsupervised one would just quit.
+  if (process.send) {
+    const timer = setInterval(async () => {
+      const stamp = await readStamp()
+      if (!stamp || stamp === installedAtStart || stopping) return
+      clearInterval(timer)
+      console.log('')
+      console.log('  Luna Editor was updated. Switching to the new version…')
+      stop(RESTART_EXIT)
+    }, 2000)
+    timer.unref()
+  }
+}
+
+function printBanner(config, running) {
   console.log('')
   console.log(`  Luna Editor · ${config.siteName}`)
   console.log('  ──────────────────────────────────────────')
@@ -197,14 +292,35 @@ async function serve(targetDir, opts) {
   console.log('')
   console.log('  Press Ctrl+C to stop.')
   console.log('')
+}
 
-  if (opts.open) openBrowser(running.editorUrl)
-
-  const shutdown = () => {
-    running.close().finally(() => process.exit(0))
+// Re-runs the installer from GitHub into this same install, exactly like the install command.
+async function update() {
+  if (await exists(path.join(PACKAGE_ROOT, '.git'))) {
+    throw new Error(`This copy of Luna Editor (${PACKAGE_ROOT}) is a git checkout. Update it with "git pull" instead.`)
   }
-  process.on('SIGINT', shutdown)
-  process.on('SIGTERM', shutdown)
+  if (process.platform === 'win32') {
+    throw new Error('To update, run the install command from the README again.')
+  }
+  const owner = process.env.LUNA_EDITOR_REPO_OWNER || 'lunagoat'
+  const name = process.env.LUNA_EDITOR_REPO_NAME || 'luna-editor'
+  const branch = process.env.LUNA_EDITOR_BRANCH || 'main'
+  const url = `https://raw.githubusercontent.com/${owner}/${name}/${branch}/install.sh`
+  console.log(`You have Luna Editor ${await getVersion()}. Checking github.com/${owner}/${name} for the newest version…`)
+  // Downloaded to its own empty folder first, so a failed download can't run half a script.
+  const script = [
+    'dir=$(mktemp -d "${TMPDIR:-/tmp}/luna-editor-update.XXXXXX") || exit 1',
+    'curl -fsSL "$0" -o "$dir/install.sh" && sh "$dir/install.sh" --install-dir "$1"',
+    'status=$?',
+    'rm -rf "$dir"',
+    'exit $status',
+  ].join('\n')
+  const code = await new Promise((resolve, reject) => {
+    const child = spawn('sh', ['-c', script, url, path.resolve(PACKAGE_ROOT)], { stdio: 'inherit', cwd: os.homedir() })
+    child.on('error', reject)
+    child.on('exit', (c) => resolve(c ?? 1))
+  })
+  if (code !== 0) throw new Error('The update did not finish (see the messages above). Your current version still works.')
 }
 
 async function main() {
@@ -228,12 +344,17 @@ async function main() {
     (await exists(path.join(dir, 'site.json'))) ||
     (await exists(path.join(dir, 'src', 'site.json')))
   const interactive = process.stdin.isTTY && process.stdout.isTTY
+  if (opts.command === 'update') {
+    await update()
+    return
+  }
+
   if (
     opts.command === 'setup' ||
     (opts.command === 'serve' && !opts.dirGiven && interactive && !(await isSite(targetDir)))
   ) {
     if (!interactive) throw new Error('"luna-editor setup" asks questions, so run it in a terminal.')
-    const picked = await runWizard()
+    const picked = await runWizard({ updated: opts.updated })
     if (picked) await serve(picked.root, { port: opts.port, strictPort: opts.strictPort, open: true })
     return
   }

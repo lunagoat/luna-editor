@@ -13,6 +13,7 @@ const undo=[], redo=[]
 let revision, recoveryTimer, previewOrigin
 let config={siteName:'My Site',domain:'',siteId:'default',outDir:'dist',canPublish:false,confirmToken:'confirm-publish',siteHosts:[]}
 let recoveryKey='luna-editor:recovery:default'
+let bootId, updatePending=false
 function applyConfig(next){
   config={...config,...next}
   recoveryKey='luna-editor:recovery:'+(config.siteId||'default')
@@ -106,6 +107,26 @@ function status(){
   recoveryTimer=setTimeout(remember,400)
   $('undo').disabled=!undo.length
   $('redo').disabled=!redo.length
+  if(updatePending)reloadWhenSaved()
+}
+// After Luna Editor is updated, the local server restarts on the new version. Reload to match it,
+// but never over unsaved changes or while a save or publish is still running.
+async function checkForUpdate(){
+  if(document.hidden||updatePending)return
+  const cfg=await fetch('/editor/config').then(r=>r.ok?r.json():null).catch(()=>null)
+  if(!cfg?.bootId||cfg.bootId===bootId)return
+  updatePending=true
+  reloadWhenSaved()
+}
+function reloadWhenSaved(){
+  if(busy)return
+  if(!changed()){location.reload();return}
+  const text='Luna Editor was updated. Save your draft and the editor reloads with the new version.'
+  if($('message').hidden||$('message').textContent!==text){
+    $('message').textContent=text
+    $('message').hidden=false
+    clearTimeout(timer)
+  }
 }
 const snapshot=()=>({book:clone(book),path:currentPath(),selected,mobile})
 function checkpoint(){
@@ -148,6 +169,7 @@ async function save(publish=false){
     busy=false
     $('publish').textContent=config.canPublish?'Publish ↗':'Build site ↗'
     $('save').disabled=$('publish').disabled=false
+    if(updatePending)reloadWhenSaved()
   }
 }
 $('save').onclick=()=>save()
@@ -1523,7 +1545,7 @@ window.onkeydown=e=>{
 for(const node of document.querySelectorAll('header,aside,main'))node.inert=true
 try{
   const cfg=await request('config').catch(()=>null)
-  if(cfg)applyConfig(cfg)
+  if(cfg){applyConfig(cfg);bootId=cfg.bootId}
   book=await request('data')
   book.pages??=[]
   site=book
@@ -1532,4 +1554,5 @@ try{
   recover()
   refresh()
   for(const node of document.querySelectorAll('header,aside,main'))node.inert=false
+  if(bootId)setInterval(checkForUpdate,3000)
 }catch(error){problem('Cannot open the draft',error)}

@@ -155,7 +155,26 @@ if ! command -v npm >/dev/null 2>&1; then
   exit 1
 fi
 
-# 2. Locate local checkout or download from GitHub
+# 2. Re-running the installer updates Luna Editor in place. Only the program is replaced;
+#    websites live in their own folders and are never touched here.
+UPDATING=0
+OLD_VERSION=""
+if [ -e "$INSTALL_DIR" ]; then
+  if [ -f "$INSTALL_DIR/bin/luna-editor.mjs" ] && [ -f "$INSTALL_DIR/package.json" ]; then
+    if [ -e "$INSTALL_DIR/.git" ]; then
+      printf 'Error: %s is a git checkout of Luna Editor. Update it with "git pull" instead.\n' "$INSTALL_DIR" >&2
+      exit 1
+    fi
+    UPDATING=1
+    OLD_VERSION="$(node -p 'require(process.argv[1]).version' "$INSTALL_DIR/package.json" 2>/dev/null || true)"
+  elif [ -n "$(ls -A "$INSTALL_DIR" 2>/dev/null)" ]; then
+    printf 'Error: %s already exists and is not a Luna Editor install, so it was left alone.\n' "$INSTALL_DIR" >&2
+    printf 'Choose another location with --install-dir.\n' >&2
+    exit 1
+  fi
+fi
+
+# 3. Locate local checkout or download from GitHub
 SCRIPT_DIR=""
 if [ -n "${0:-}" ] && [ -f "$0" ]; then
   SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
@@ -166,17 +185,25 @@ if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/package.json" ] && [ -f "$SCRIPT_DI
   LOCAL_SOURCE="$SCRIPT_DIR"
 fi
 
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/luna-editor-install.XXXXXX")"
+# Stage next to INSTALL_DIR (same filesystem), so swapping versions is two quick renames
+# and an editor that's running never sees a half-installed copy.
+mkdir -p "$(dirname "$INSTALL_DIR")"
+STAGE_DIR="$(mktemp -d "$(dirname "$INSTALL_DIR")/.luna-editor-new.XXXXXX")"
+OLD_DIR=""
 cleanup() {
-  rm -rf "$TMP_DIR"
+  rm -rf "$STAGE_DIR"
+  if [ -n "$OLD_DIR" ]; then
+    rm -rf "$OLD_DIR"
+  fi
 }
 trap cleanup EXIT INT TERM
 
-STAGE_DIR="$TMP_DIR/source"
-mkdir -p "$STAGE_DIR"
+if [ "$UPDATING" -eq 1 ]; then
+  printf 'Updating Luna Editor in %s (you have version %s)...\n' "$INSTALL_DIR" "${OLD_VERSION:-unknown}"
+fi
 
 if [ -n "$LOCAL_SOURCE" ]; then
-  printf 'Installing Luna Editor from local checkout (%s)...\n' "$LOCAL_SOURCE"
+  printf 'Getting Luna Editor from local checkout (%s)...\n' "$LOCAL_SOURCE"
   for item in package.json package-lock.json LICENSE README.md install.sh bin editor lib src templates; do
     if [ -e "$LOCAL_SOURCE/$item" ]; then
       cp -R "$LOCAL_SOURCE/$item" "$STAGE_DIR/$item"
@@ -197,28 +224,54 @@ else
   fi
 fi
 
-# 3. Install into INSTALL_DIR and install runtime dependencies (just Quill)
-mkdir -p "$(dirname "$INSTALL_DIR")"
-rm -rf "$INSTALL_DIR"
-mv "$STAGE_DIR" "$INSTALL_DIR"
-
-printf 'Installing dependencies in %s...\n' "$INSTALL_DIR"
+# 4. Install runtime dependencies (just Quill) before swapping, so a failed download or
+#    npm error leaves the current version working.
+printf 'Installing dependencies...\n'
 (
-  cd "$INSTALL_DIR"
+  cd "$STAGE_DIR"
   npm install --omit=dev --no-audit --no-fund >/dev/null
 )
-chmod +x "$INSTALL_DIR/bin/luna-editor.mjs"
+chmod +x "$STAGE_DIR/bin/luna-editor.mjs"
+chmod 755 "$STAGE_DIR"
 
-# 4. Create CLI launcher in BIN_DIR
+if [ "$UPDATING" -eq 1 ]; then
+  OLD_DIR="$(dirname "$INSTALL_DIR")/.luna-editor-old.$$"
+  mv "$INSTALL_DIR" "$OLD_DIR"
+fi
+mv "$STAGE_DIR" "$INSTALL_DIR"
+# Removed now rather than in the exit trap: the script may end with exec, which skips traps.
+if [ -n "$OLD_DIR" ]; then
+  rm -rf "$OLD_DIR"
+  OLD_DIR=""
+fi
+NEW_VERSION="$(node -p 'require(process.argv[1]).version' "$INSTALL_DIR/package.json")"
+
+# 5. Create CLI launcher in BIN_DIR
 mkdir -p "$BIN_DIR"
 LAUNCHER="$BIN_DIR/luna-editor"
 cat > "$LAUNCHER" <<EOF
 #!/usr/bin/env sh
+# Lets "luna-editor update" reinstall to the same place.
+export LUNA_EDITOR_BIN_DIR="$BIN_DIR"
 exec node "$INSTALL_DIR/bin/luna-editor.mjs" "\$@"
 EOF
 chmod +x "$LAUNCHER"
 
-printf 'Installed luna-editor to %s\n' "$LAUNCHER"
+# Written last, once the new version is complete: open editors watch this file and
+# switch to the new version when it changes.
+printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" > "$INSTALL_DIR/.installed.tmp"
+mv "$INSTALL_DIR/.installed.tmp" "$INSTALL_DIR/.installed"
+
+if [ "$UPDATING" -eq 1 ]; then
+  if [ -n "$OLD_VERSION" ] && [ "$OLD_VERSION" != "$NEW_VERSION" ]; then
+    printf 'Updated Luna Editor from version %s to %s.\n' "$OLD_VERSION" "$NEW_VERSION"
+  else
+    printf 'Updated Luna Editor to the latest version (%s).\n' "$NEW_VERSION"
+  fi
+  printf 'Your websites were not changed. Editors that are open switch to the new version by themselves.\n'
+else
+  printf 'Installed luna-editor %s to %s\n' "$NEW_VERSION" "$LAUNCHER"
+fi
 
 # Check optional helpers
 MISSING_OPTIONAL=""
@@ -232,7 +285,7 @@ if [ -n "$MISSING_OPTIONAL" ]; then
   printf '\nOptional tools not detected (everything else works without them):\n%b' "$MISSING_OPTIONAL"
 fi
 
-# 5. Initialize the target website directory if one was provided
+# 6. Initialize the target website directory if one was provided
 #    (luna-editor online does its own setup, so it is skipped there)
 if [ -n "$TARGET_DIR" ] && [ "$GO_ONLINE" -eq 0 ]; then
   set -- init "$TARGET_DIR"
@@ -251,7 +304,7 @@ if [ -n "$TARGET_DIR" ] && [ "$GO_ONLINE" -eq 0 ]; then
   "$LAUNCHER" "$@"
 fi
 
-# 6. Warn if BIN_DIR is not on PATH
+# 7. Warn if BIN_DIR is not on PATH
 case ":${PATH:-}:" in
   *":$BIN_DIR:"*)
     PATH_OK=1
@@ -291,6 +344,9 @@ fi
 
 if [ -z "$TARGET_DIR" ] && [ "$RUN_SETUP" -eq 1 ] && (exec </dev/tty) 2>/dev/null; then
   printf '\n'
+  if [ "$UPDATING" -eq 1 ]; then
+    exec "$LAUNCHER" setup --updated </dev/tty
+  fi
   exec "$LAUNCHER" setup </dev/tty
 fi
 
