@@ -1,0 +1,266 @@
+#!/usr/bin/env sh
+set -eu
+
+REPO_OWNER="${LUNA_EDITOR_REPO_OWNER:-lunagoat}"
+REPO_NAME="${LUNA_EDITOR_REPO_NAME:-luna-editor}"
+REPO_BRANCH="${LUNA_EDITOR_BRANCH:-main}"
+INSTALL_DIR="${LUNA_EDITOR_INSTALL_DIR:-$HOME/.local/share/luna-editor}"
+BIN_DIR="${LUNA_EDITOR_BIN_DIR:-$HOME/.local/bin}"
+
+TARGET_DIR=""
+SITE_NAME=""
+SITE_DOMAIN=""
+SITE_OUT=""
+CLOUDFLARE=0
+START_NOW=0
+
+usage() {
+  cat <<'EOF'
+Luna Editor Installer
+
+Install luna-editor and optionally set up a website directory right away.
+
+Usage:
+  ./install.sh [website-dir] [options]
+  curl -fsSL https://raw.githubusercontent.com/lunagoat/luna-editor/main/install.sh | sh -s -- [website-dir] [options]
+
+Options:
+  --dir <path>          Website directory to initialize (same as positional arg)
+  --name <title>        Website name for the starter page & config
+  --domain <host>       Custom domain (e.g. mysite.com)
+  --out <dir>           Static build output folder (default: dist)
+  --cloudflare          Scaffold media-worker.mjs & wrangler.jsonc for Cloudflare
+  --start               Launch the editor immediately after setup
+  --install-dir <path>  Where to install luna-editor (default: ~/.local/share/luna-editor)
+  --bin-dir <path>      Where to place the luna-editor command (default: ~/.local/bin)
+  -h, --help            Show this help message
+
+Examples:
+  ./install.sh ~/my-weird-site
+  ./install.sh ~/my-weird-site --name "My Corner" --start
+  curl -fsSL https://raw.githubusercontent.com/lunagoat/luna-editor/main/install.sh | sh -s -- ~/my-site
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --dir)
+      TARGET_DIR="${2:?--dir requires a path}"
+      shift 2
+      ;;
+    --dir=*)
+      TARGET_DIR="${1#--dir=}"
+      shift
+      ;;
+    --name)
+      SITE_NAME="${2:?--name requires a value}"
+      shift 2
+      ;;
+    --name=*)
+      SITE_NAME="${1#--name=}"
+      shift
+      ;;
+    --domain)
+      SITE_DOMAIN="${2:?--domain requires a value}"
+      shift 2
+      ;;
+    --domain=*)
+      SITE_DOMAIN="${1#--domain=}"
+      shift
+      ;;
+    --out)
+      SITE_OUT="${2:?--out requires a value}"
+      shift 2
+      ;;
+    --out=*)
+      SITE_OUT="${1#--out=}"
+      shift
+      ;;
+    --install-dir)
+      INSTALL_DIR="${2:?--install-dir requires a path}"
+      shift 2
+      ;;
+    --install-dir=*)
+      INSTALL_DIR="${1#--install-dir=}"
+      shift
+      ;;
+    --bin-dir)
+      BIN_DIR="${2:?--bin-dir requires a path}"
+      shift 2
+      ;;
+    --bin-dir=*)
+      BIN_DIR="${1#--bin-dir=}"
+      shift
+      ;;
+    --cloudflare)
+      CLOUDFLARE=1
+      shift
+      ;;
+    --start)
+      START_NOW=1
+      shift
+      ;;
+    -*)
+      printf 'Error: unknown option: %s\n' "$1" >&2
+      printf 'Run with --help to see available options.\n' >&2
+      exit 1
+      ;;
+    *)
+      if [ -z "$TARGET_DIR" ]; then
+        TARGET_DIR="$1"
+      else
+        printf 'Error: unexpected extra argument: %s\n' "$1" >&2
+        exit 1
+      fi
+      shift
+      ;;
+  esac
+done
+
+# 1. Check Node.js (>= 18) and npm
+if ! command -v node >/dev/null 2>&1; then
+  printf 'Error: Node.js 18+ is required. Install it from https://nodejs.org/ and run this script again.\n' >&2
+  exit 1
+fi
+
+NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]" 2>/dev/null || echo 0)"
+if [ "$NODE_MAJOR" -lt 18 ]; then
+  printf 'Error: Node.js 18 or newer is required (found v%s).\n' "$(node -v)" >&2
+  exit 1
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+  printf 'Error: npm is required alongside Node.js.\n' >&2
+  exit 1
+fi
+
+# 2. Locate local checkout or download from GitHub
+SCRIPT_DIR=""
+if [ -n "${0:-}" ] && [ -f "$0" ]; then
+  SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+fi
+
+LOCAL_SOURCE=""
+if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/package.json" ] && [ -f "$SCRIPT_DIR/bin/luna-editor.mjs" ]; then
+  LOCAL_SOURCE="$SCRIPT_DIR"
+fi
+
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/luna-editor-install.XXXXXX")"
+cleanup() {
+  rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT INT TERM
+
+STAGE_DIR="$TMP_DIR/source"
+mkdir -p "$STAGE_DIR"
+
+if [ -n "$LOCAL_SOURCE" ]; then
+  printf 'Installing Luna Editor from local checkout (%s)...\n' "$LOCAL_SOURCE"
+  for item in package.json package-lock.json LICENSE README.md install.sh bin editor lib src templates; do
+    if [ -e "$LOCAL_SOURCE/$item" ]; then
+      cp -R "$LOCAL_SOURCE/$item" "$STAGE_DIR/$item"
+    fi
+  done
+else
+  REPO_URL="https://github.com/$REPO_OWNER/$REPO_NAME.git"
+  TAR_URL="https://github.com/$REPO_OWNER/$REPO_NAME/archive/refs/heads/$REPO_BRANCH.tar.gz"
+  printf 'Downloading Luna Editor from github.com/%s/%s...\n' "$REPO_OWNER" "$REPO_NAME"
+  if command -v git >/dev/null 2>&1; then
+    git clone --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" "$STAGE_DIR" >/dev/null 2>&1
+    rm -rf "$STAGE_DIR/.git"
+  elif command -v curl >/dev/null 2>&1 && command -v tar >/dev/null 2>&1; then
+    curl -fsSL "$TAR_URL" | tar -xz -C "$STAGE_DIR" --strip-components=1
+  else
+    printf 'Error: git or curl+tar is required to download Luna Editor.\n' >&2
+    exit 1
+  fi
+fi
+
+# 3. Install into INSTALL_DIR and install runtime dependencies (just Quill)
+mkdir -p "$(dirname "$INSTALL_DIR")"
+rm -rf "$INSTALL_DIR"
+mv "$STAGE_DIR" "$INSTALL_DIR"
+
+printf 'Installing dependencies in %s...\n' "$INSTALL_DIR"
+(
+  cd "$INSTALL_DIR"
+  npm install --omit=dev --no-audit --no-fund >/dev/null
+)
+chmod +x "$INSTALL_DIR/bin/luna-editor.mjs"
+
+# 4. Create CLI launcher in BIN_DIR
+mkdir -p "$BIN_DIR"
+LAUNCHER="$BIN_DIR/luna-editor"
+cat > "$LAUNCHER" <<EOF
+#!/usr/bin/env sh
+exec node "$INSTALL_DIR/bin/luna-editor.mjs" "\$@"
+EOF
+chmod +x "$LAUNCHER"
+
+printf 'Installed luna-editor to %s\n' "$LAUNCHER"
+
+# Check optional helpers
+MISSING_OPTIONAL=""
+if ! command -v pdftohtml >/dev/null 2>&1; then
+  MISSING_OPTIONAL="${MISSING_OPTIONAL}  - Poppler (pdftohtml) for PDF import\n"
+fi
+if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+  MISSING_OPTIONAL="${MISSING_OPTIONAL}  - FFmpeg/FFprobe for automatic HEVC (H.265) MP4 conversion\n"
+fi
+if [ -n "$MISSING_OPTIONAL" ]; then
+  printf '\nOptional tools not detected (everything else works without them):\n%b' "$MISSING_OPTIONAL"
+fi
+
+# 5. Initialize the target website directory if one was provided
+if [ -n "$TARGET_DIR" ]; then
+  set -- init "$TARGET_DIR"
+  if [ -n "$SITE_NAME" ]; then
+    set -- "$@" --name "$SITE_NAME"
+  fi
+  if [ -n "$SITE_DOMAIN" ]; then
+    set -- "$@" --domain "$SITE_DOMAIN"
+  fi
+  if [ -n "$SITE_OUT" ]; then
+    set -- "$@" --out "$SITE_OUT"
+  fi
+  if [ "$CLOUDFLARE" -eq 1 ]; then
+    set -- "$@" --cloudflare
+  fi
+  "$LAUNCHER" "$@"
+fi
+
+# 6. Warn if BIN_DIR is not on PATH
+case ":${PATH:-}:" in
+  *":$BIN_DIR:"*)
+    PATH_OK=1
+    ;;
+  *)
+    PATH_OK=0
+    ;;
+esac
+
+if [ "$PATH_OK" -eq 0 ]; then
+  printf '\nNote: %s is not in your PATH yet. Add this to your shell profile (~/.bashrc or ~/.zshrc):\n' "$BIN_DIR"
+  printf '  export PATH="%s:$PATH"\n' "$BIN_DIR"
+fi
+
+if [ "$START_NOW" -eq 1 ]; then
+  if [ -n "$TARGET_DIR" ]; then
+    exec "$LAUNCHER" "$TARGET_DIR"
+  else
+    exec "$LAUNCHER" .
+  fi
+fi
+
+if [ -z "$TARGET_DIR" ]; then
+  printf '\nTo start building a website in any directory, run:\n'
+  if [ "$PATH_OK" -eq 1 ]; then
+    printf '  luna-editor ~/my-weird-site\n\n'
+  else
+    printf '  %s ~/my-weird-site\n\n' "$LAUNCHER"
+  fi
+fi

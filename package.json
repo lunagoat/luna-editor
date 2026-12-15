@@ -1,0 +1,30 @@
+{
+  "name": "luna-editor",
+  "version": "1.0.0",
+  "description": "Visual page & multi-page editor for building weird, personal static websites.",
+  "type": "module",
+  "bin": {
+    "luna-editor": "./bin/luna-editor.mjs"
+  },
+  "exports": {
+    ".": "./lib/server.mjs",
+    "./build": "./lib/build.mjs",
+    "./config": "./lib/config.mjs",
+    "./render": "./src/render.js"
+  },
+  "scripts": {
+    "start": "node ./bin/luna-editor.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=18.17.0"
+  },
+  "dependencies": {
+    "quill": "^2.0.3"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lunagoat/luna-editor.git"
+  }
+}

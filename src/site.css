@@ -1,0 +1,63 @@
+.stage {position:relative;container-type:size;overflow:visible;font-family:Arial,sans-serif}
+.element {display:block;position:absolute;translate:-50% -50%;text-decoration:none;line-height:1.2}
+.paint {height:100%;width:100%;white-space:pre-wrap;overflow-wrap:anywhere;box-sizing:border-box;overflow:hidden}
+.paint.button {display:grid;place-items:center}
+.paint.image img,.paint.image svg {display:block;width:100%;height:100%;object-fit:contain}
+@keyframes lw-fade {from{opacity:0}}
+@keyframes lw-rise {from{opacity:0;transform:translateY(5cqh)}}
+@keyframes lw-slide {from{opacity:0;transform:translateX(-6cqw)}}
+@keyframes lw-pop {from{opacity:0;transform:scale(.65)} 75%{transform:scale(1.06)}}
+@keyframes lw-float {50%{transform:translateY(-2cqh)}}
+@keyframes lw-pulse {50%{transform:scale(1.06)}}
+@keyframes lw-spin {to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.paint{animation:none!important}}
+a.element {cursor:pointer}
+a.element:focus-visible {outline:3px solid #448aff;outline-offset:4px}
+.formatted {width:100%;min-width:0}
+.formatted :is(p,h1,h2,h3,h4,h5,h6,blockquote,ul,ol,li) {display:block;margin:0;padding:0;color:inherit;line-height:inherit;font-size:inherit;font-weight:inherit}
+.formatted :is(h1,h2,h3,h4,h5,h6) {font-weight:700}
+.formatted h1 {font-size:2em}
+.formatted h2 {font-size:1.5em}
+.formatted h3 {font-size:1.17em}
+.formatted ul,.formatted ol {padding-inline-start:1.6em}
+.formatted li {display:list-item}
+.formatted blockquote {border-inline-start:.15em solid currentColor;padding-inline-start:.6em}
+.formatted code {background:#8883;padding:0 .2em;border-radius:.2em}
+.formatted a {color:inherit;text-decoration:underline}
+.article .formatted {padding-bottom:1.6em}
+.paint .formatted > * + * {margin-top:var(--paragraph-gap,0em)}
+.fold {white-space:normal;overflow-wrap:anywhere}
+.fold summary {cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:1em;padding:.75em 1em;font-weight:700;text-align:left;list-style:none}
+.fold summary::-webkit-details-marker {display:none}
+.fold summary::after {content:"";flex:none;width:.45em;height:.45em;border:solid currentColor;border-width:0 .11em .11em 0;transform:translateY(-.12em) rotate(45deg)}
+.fold[open] summary::after {transform:translateY(.12em) rotate(225deg)}
+.fold summary:hover {background:#8882}
+.fold summary:focus-visible {outline:2px solid currentColor;outline-offset:-4px}
+.foldBody {padding:.9em 1em 1em;border-top:1px solid #8885;white-space:pre-wrap}
+.foldBody .formatted {padding-bottom:0}
+.foldBody a {color:inherit}
+.paint .formatted img {display:inline-block;max-width:100%;height:auto;vertical-align:middle}
+.paint video {display:block;width:100%;height:100%;background:#000}
+
+/* A normal document flow on small screens lets text, images and disclosures
+   determine their own height. Desktop coordinates and manual phone boxes stay intact. */
+.autoStack {display:contents}
+@container (max-width:640px) {
+  .autoStack {display:flex;flex-direction:column;align-items:center;gap:16px;padding:24px 5cqw 40px}
+  .autoStack > .element {
+    order:var(--stack-order);position:relative;flex:none;box-sizing:border-box;
+    inset:auto!important;translate:none!important;transform:none!important;
+    width:100%!important;height:auto!important;font-size:var(--stack-size)!important;
+  }
+  .autoStack > .element > .paint {height:auto;min-width:0}
+  .autoStack .element .fold>summary {font-size:var(--stack-title)!important}
+  .autoStack .paint.button {min-height:48px;padding:12px 16px;box-sizing:border-box;text-align:center}
+  .autoStack .paint:is(.image,.video,.shape) {aspect-ratio:var(--stack-ratio);max-height:70cqh}
+  /* Limit both dimensions together for tall clips on short phone screens. */
+  .autoStack .paint.video.ratioLocked {position:relative;max-width:calc(70cqh * var(--stack-ratio));margin-inline:auto}
+  .autoStack .paint.video.ratioLocked video {position:absolute;inset:0}
+  .autoStack .paint.shape {max-height:120px}
+  .autoStack .paint.image img,.autoStack .paint.image svg,.autoStack .paint.video video {max-height:inherit}
+}
+
+.backdropVideo {display:block;width:100%;height:100%;object-fit:inherit;object-position:inherit;pointer-events:none}

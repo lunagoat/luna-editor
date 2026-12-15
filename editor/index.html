@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luna Editor</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/editor/vendor/quill.core.css">
+<link rel="stylesheet" href="/editor/src/site.css">
+<link rel="stylesheet" href="/editor/style.css">
+<header>
+  <strong><svg width="30" height="30" viewBox="0 0 32 32" fill="#92ead1"><path d="M16 2a14 14 0 1 0 14 17A12 12 0 0 1 16 2"/><path d="M24 1l1.6 5.4L31 8l-5.4 1.6L24 15l-1.6-5.4L17 8l5.4-1.6Z"/></svg><span id="siteBrand">Luna Editor</span></strong>
+  <button id="libraryToggle" aria-controls="library" aria-expanded="true">Layers</button>
+  <button id="find" title="Find pages and layers (Ctrl+K)">Find <kbd>⌘ K</kbd></button>
+  <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button><button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+  <small id="status" role="status"></small>
+  <button id="propertiesToggle" aria-controls="panel" aria-expanded="true">Properties</button>
+  <a id="viewSite" href="/" target="_blank" rel="noopener" title="Open your local website in a new tab">Open site ↗</a>
+  <button id="preview">▷ &nbsp;Preview</button>
+  <button id="save">Save draft</button>
+  <button id="publish" class="primary">Build site ↗</button>
+</header>
+<aside id="library" aria-label="Pages and layers">
+  <section><h2>Pages</h2>
+    <select id="pages" aria-label="Current page"></select>
+    <small id="currentAddress"></small>
+    <div class="row"><button id="newPage">+ New</button><button id="copyPage">Duplicate</button></div>
+    <details><summary>Page settings</summary>
+    <div class="stack">
+    <button id="editPage">Edit title &amp; path</button>
+    <label class="row">Background <input type="color" id="background"></label>
+    <button id="chooseBackdrop">Add background media</button>
+    <input type="file" id="backdropFile" hidden accept="image/png,image/jpeg,image/webp,image/gif,.gif,video/mp4,video/webm,.mp4,.webm">
+    <div id="backdropOptions" hidden>
+      <label>Media fit<select id="backgroundFit">
+        <option value="cover">Cover · crop to fill</option><option value="contain">Contain · show all</option>
+        <option value="tile">Tile · repeat</option><option value="stretch">Stretch</option>
+      </select></label>
+      <label>Position<select id="backgroundPosition">
+        <option value="center">Center</option><option value="top">Top</option><option value="bottom">Bottom</option>
+        <option value="left">Left</option><option value="right">Right</option>
+        <option value="top left">Top left</option><option value="top right">Top right</option>
+        <option value="bottom left">Bottom left</option><option value="bottom right">Bottom right</option>
+      </select></label>
+      <label>Media opacity <output id="backdropPercent"></output><input id="backgroundOpacity" type="range" min="0" max="100"></label>
+      <div id="backdropPlayback" hidden>
+        <label class="row">Loop video<input id="backgroundLoop" type="checkbox"></label>
+        <small>Videos play automatically without sound.</small>
+      </div>
+      <button id="removeBackdrop">Remove media</button>
+    </div>
+    <label>Height in screens <input type="number" id="screens" min="1" max="100" step="0.25" value="1"></label>
+    <button id="extend">+ Add screen</button>
+    <button id="removePage" hidden>Delete page</button>
+    </div></details>
+  </section>
+  <section><h2>Insert</h2>
+  <div class="tiles">
+    <button data-add="text"><b>T</b>Text</button>
+    <button data-add="image"><b>▧</b>Image</button>
+    <button data-add="button"><b>▭</b>Button</button>
+    <button data-add="shape"><b>○</b>Shape</button>
+    <button data-add="dropdown"><b>⌄</b>Dropdown</button>
+    <button data-add="video" title="Select multiple videos to create a grid"><b>▷</b>Video</button>
+  </div>
+
+  <input type="file" hidden id="videoFile" accept="video/mp4,video/webm,.mp4,.webm" multiple>
+  <input type="file" hidden id="file" multiple accept="image/png,image/jpeg,image/webp,image/gif">
+  </section>
+  <section><h2>Layers <span id="count"></span></h2><input id="filter" type="search" aria-label="Filter layers" placeholder="Filter layers…"><div id="layers"></div></section>
+</aside>
+<main>
+  <nav aria-label="Canvas tools"><button id="desktop">▱ &nbsp;Desktop</button><button id="mobile">▯ &nbsp;Mobile</button><label class="snapSwitch" id="autoLabel" title="Stack this page in desktop reading order on phones. Turn off to return to manual positions."><input type="checkbox" id="autoMobile"> Auto layout</label><label class="snapSwitch" id="snapLabel" title="Hold Alt while dragging to move freely"><input type="checkbox" id="snap" checked> Snap</label>
+    <select id="zoom" aria-label="Canvas zoom"><option value="0">Fit</option><option>25%</option><option>50%</option><option>75%</option><option>100%</option><option>125%</option><option>150%</option><option>200%</option></select></nav>
+  <div id="space" tabindex="0" aria-label="Canvas"><div id="frame"><div id="backdropSlot" aria-hidden="true"><div id="backdrop"></div></div><div class="stage" id="canvas"></div></div></div>
+  <footer><span id="hint"></span><button id="help">Shortcuts <kbd>?</kbd></button></footer>
+</main>
+<aside id="panel" aria-label="Layer properties"></aside>
+<div id="previewControls" role="group" aria-label="Preview controls">
+  <small id="previewPath"></small><button id="editPreview" hidden>Edit this page</button><button id="previewDevice"></button>
+  <button id="refreshPreview" title="Restart this page from the top (Ctrl+R or F5)">↻ Refresh</button>
+  <button id="exit">Exit preview &nbsp; Esc</button>
+</div>
+<dialog id="writer" aria-labelledby="writerTitle">
+  <div class="row"><h3 id="writerTitle">Format text</h3><small id="wordCount"></small></div>
+  <div id="mediaTools" class="row">
+    <button id="pdfImport" title="Insert editable text and pictures at the cursor">Import PDF</button>
+    <button id="insertPicture">Insert image</button>
+    <input type="file" hidden id="pdfFile" accept="application/pdf,.pdf">
+    <input type="file" hidden id="pictureFile" accept="image/png,image/jpeg,image/webp,image/gif">
+    <small>Insert at cursor or replace selected text</small>
+  </div>
+  <div id="tools" role="toolbar" aria-label="Text formatting">
+    <div class="toolrow">
+      <button data-action="undo" title="Undo">↶</button><button data-action="redo" title="Redo">↷</button>
+      <select id="heading" aria-label="Paragraph style"><option value="">Normal text</option><option value="1">Heading 1</option><option value="2">Heading 2</option><option value="3">Heading 3</option></select>
+      <select id="family" aria-label="Font"></select>
+      <select id="relativeSize" aria-label="Relative font size" title="Relative to the layer font size"></select>
+      <button data-format="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+      <button data-format="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+      <button data-format="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+      <button data-format="strike" title="Strikethrough"><s>S</s></button>
+      <label title="Text color">A<input type="color" id="ink" aria-label="Selected text color"></label>
+      <label title="Highlight">▰<input type="color" id="highlight" aria-label="Highlight color" value="#ffed83"></label>
+    </div>
+    <div class="toolrow">
+      <select id="paragraph" aria-label="Paragraph alignment"><option value="">Default align</option><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option><option value="justify">Justify</option></select>
+      <button data-format="list" value="bullet" title="Bulleted list">• List</button>
+      <button data-format="list" value="ordered" title="Numbered list">1. List</button>
+      <button data-format="indent" value="-1" title="Decrease indent">⇤</button>
+      <button data-format="indent" value="+1" title="Increase indent">⇥</button>
+      <button data-format="blockquote" title="Block quote">“ ”</button>
+      <button data-format="code" title="Inline code">&lt;/&gt;</button>
+      <button data-format="script" value="super" title="Superscript">x²</button>
+      <button data-format="script" value="sub" title="Subscript">x₂</button>
+      <button data-action="link" title="Link selected text (Ctrl+K)">Link</button>
+      <button data-action="clean" title="Remove formatting from selection">Clear</button>
+    </div>
+    <div class="toolrow" id="spacingTools" role="group" aria-label="Whole text box spacing">
+      <label>Line spacing <input id="writerLine" type="number" min="0.5" max="5" step="0.05"></label>
+      <label title="Extra space after each paragraph, relative to font size">Paragraph gap (em) <input id="writerGap" type="number" min="0" max="5" step="0.05"></label>
+      <button data-spacing="1,0">Single</button>
+      <button data-spacing="1.2,0.25">Normal</button>
+      <button data-spacing="1.5,0">1.5</button>
+      <button data-spacing="2,0">Double</button>
+      <small>Whole text box</small>
+    </div>
+  </div>
+  <details id="writerFX">
+    <summary>Text effects · outline and shadow for the whole box</summary>
+    <div class="fxControls" id="writerEffects"></div>
+  </details>
+  <div id="document"></div>
+  <div id="pictureTools" class="row" hidden>
+    <label>Image width (%)<input type="number" min="5" max="100" id="pictureWidth"></label>
+    <label>Alt text<input type="text" id="pictureAlt" placeholder="Describe this image"></label>
+    <button id="updatePicture">Update image</button><button id="removePicture">Remove</button>
+  </div>
+  <div class="row" id="articleTools">
+    <label class="row" title="Fit long text to a readable column and extend the page as needed"><input type="checkbox" id="articleMode"> Article layout · auto height</label>
+    <button id="unwrap" title="Rejoin wrapped lines in plain text">Join wrapped lines</button>
+  </div>
+  <small id="pasteHint" role="status"></small>
+  <div class="row"><small>Select words to format them. Ctrl+Enter to apply.</small>
+    <div><button id="discard">Cancel</button> <button class="primary" id="applyText">Apply text</button></div>
+  </div>
+</dialog>
+<dialog id="createPage" aria-labelledby="pageHeading">
+  <form id="pageForm">
+    <h3 id="pageHeading">New page</h3>
+    <label>Page title<input id="pageTitle" required maxlength="80" placeholder="About me" autofocus></label>
+    <label id="parentField">Parent page<select id="parentPage"></select></label>
+    <label id="pathField"><span id="pathLabel">Page path</span><input id="slug" required placeholder="/about" spellcheck="false" autocomplete="off"></label>
+    <small id="urlHint"></small>
+    <div class="row"><button type="button" id="cancelPage">Cancel</button><button class="primary" id="create">Create page</button></div>
+  </form>
+</dialog>
+<dialog id="confirm" aria-labelledby="publishHeading">
+  <h3 id="publishHeading">Build static site?</h3>
+  <p id="publishBody">This will save all pages and build your static website files.</p>
+  <div class="row"><button id="cancel">Cancel</button><button id="live" class="primary">Build now</button></div>
+</dialog>
+<div id="objectMenu" role="menu" aria-label="Object actions" hidden></div>
+<dialog id="finder" aria-label="Find pages and layers">
+  <input id="query" type="search" aria-label="Find pages and layers" placeholder="Find a page or layer…" autofocus>
+  <div id="results"></div>
+  <small>↑ ↓ Navigate · Enter Open · Esc Close</small>
+</dialog>
+<dialog id="shortcuts" aria-labelledby="shortcutTitle">
+  <h3 id="shortcutTitle">Keyboard shortcuts</h3>
+  <div class="row">Find pages and layers <kbd>Ctrl K</kbd></div>
+  <div class="row">Move selected layer <kbd>Arrows</kbd></div>
+  <div class="row">Move 10 pixels <kbd>Shift + Arrows</kbd></div>
+  <div class="row">Edit selected text <kbd>Enter</kbd></div>
+  <div class="row">Copy / Cut / Paste <kbd>Ctrl C / X / V</kbd></div>
+  <div class="row">Duplicate <kbd>Ctrl D</kbd></div>
+  <div class="row">Undo / Redo <kbd>Ctrl Z / Ctrl Shift Z</kbd></div>
+  <div class="row">Save draft <kbd>Ctrl S</kbd></div>
+  <div class="row">Deselect or exit preview <kbd>Esc</kbd></div>
+  <small>On Mac use ⌘ in place of Ctrl. Hold Alt while dragging to ignore snapping.</small>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<dialog id="problem" aria-labelledby="problemTitle">
+  <h3 id="problemTitle">Draft unavailable</h3><p id="reason"></p>
+  <form method="dialog" class="row"><button type="button" id="backup">Download draft</button><button>Close</button></form>
+</dialog>
+<div id="message" role="status" hidden></div>
+<script type="module" src="/editor/app.js"></script>
+</html>
